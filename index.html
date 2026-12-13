@@ -47,6 +47,27 @@
   #loading { position:absolute; inset:0; display:flex; align-items:center;
     justify-content:center; font-size:14px; color:#7a8290; z-index:20; background:#eef1f3; }
 </style>
+<style>
+  #timebar{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:26;
+    width:min(440px,92vw);background:rgba(255,255,255,.96);border:1px solid #dfe3e6;
+    border-radius:10px;padding:7px 12px;box-shadow:0 6px 22px rgba(0,0,0,.22);
+    font-family:"Microsoft YaHei",sans-serif;color:#26332f;}
+  #timebar .tb-top{display:flex;align-items:center;gap:6px;margin-bottom:5px;}
+  #timebar .tb-seasons{display:flex;gap:4px;}
+  #timebar .tb-season{cursor:pointer;font-size:10px;padding:2px 8px;border:1px solid #cdd6d3;
+    border-radius:9px;color:#45605a;background:#fbfdfc;user-select:none;font-weight:600;}
+  #timebar .tb-season.on{background:#2f4a43;color:#fff;border-color:#2f4a43;}
+  #timebar .tb-season:hover{border-color:#9db9ad;}
+  #timebar .tb-geo{margin-left:auto;font-size:9px;color:#9aa5a1;font-variant-numeric:tabular-nums;}
+  #timebar .tb-row{display:flex;align-items:center;gap:8px;}
+  #timebar .tb-clock{font-size:15px;font-weight:800;color:#2f4a43;min-width:48px;font-variant-numeric:tabular-nums;}
+  #timebar #timeRange{flex:1;min-width:100px;accent-color:#e0983c;cursor:pointer;}
+  #timebar .tb-play{cursor:pointer;border:none;background:#2f4a43;color:#fff;border-radius:6px;
+    padding:4px 8px;font-size:11px;font-weight:700;white-space:nowrap;min-width:36px;}
+  #timebar .tb-play:hover{background:#3d6158;}
+  #timebar .tb-scale{display:flex;justify-content:space-between;font-size:9px;color:#7a8681;margin-top:3px;}
+  #timebar .tb-scale #tbInfo{color:#a06a20;font-weight:600;}
+</style>
 </head>
 <body>
 <div id="app">
@@ -65,14 +86,15 @@
       </div></div>
     <div class="grp"><div class="lab">墙体显示</div>
       <div class="btns" id="wallBtns">
-        <div class="btn on" data-wall="ghost">半透明</div>
-        <div class="btn" data-wall="solid">实体</div>
+        <div class="btn" data-wall="ghost">半透明</div>
+        <div class="btn on" data-wall="solid">实体</div>
         <div class="btn" data-wall="hide">隐藏</div>
       </div></div>
     <div class="grp"><div class="lab">天花板</div>
       <div class="btns" id="ceilBtns">
-        <div class="btn on" data-ceil="off">关闭</div>
-        <div class="btn" data-ceil="on">显示</div>
+        <div class="btn" data-ceil="off">关闭</div>
+        <div class="btn" data-ceil="ghost">半透明</div>
+        <div class="btn on" data-ceil="on">显示</div>
       </div></div>
     <div class="grp"><div class="lab">光线模式</div>
       <div class="btns" id="lightBtns">
@@ -94,7 +116,28 @@
     <div><i style="background:#8a9a86"></i>布艺沙发 / 床品</div>
     <div><i style="background:#9fc4d8"></i>玻璃门窗 / 淋浴房</div>
   </div>
-  <div id="hint">左键拖拽旋转 · 滚轮缩放 · 右键拖拽平移 · 右下「光线模式」切换白天 / 夜间开灯</div>
+  <div id="hint">左键拖拽旋转 · 滚轮缩放 · 右键拖拽平移 · 底部按季节拖动模拟日照</div>
+  <div id="timebar">
+    <div class="tb-top">
+      <span class="tb-seasons">
+        <span class="tb-season" data-season="spring">春分</span>
+        <span class="tb-season" data-season="summer">夏至</span>
+        <span class="tb-season" data-season="autumn">秋分</span>
+        <span class="tb-season" data-season="winter">冬至</span>
+      </span>
+      <span class="tb-geo">23.75°N 111.83°E</span>
+    </div>
+    <div class="tb-row">
+      <span class="tb-clock" id="timeVal">14:00</span>
+      <input id="timeRange" type="range" min="0" max="24" step="0.1" value="14">
+      <span class="tb-play" id="timePlay">▶</span>
+    </div>
+    <div class="tb-scale">
+      <span id="tbDawn">--:-- 日出</span>
+      <span id="tbInfo">—</span>
+      <span id="tbDusk">--:-- 日落</span>
+    </div>
+  </div>
 </div>
 
 <script>/**
@@ -1215,7 +1258,7 @@ const WMAX = DATA.floors.reduce((m,f)=>Math.max(m,f.width),0);
 const H_TOTAL = DATA.totalH || WALL_H*DATA.floors.length;
 let CUR_H = WALL_H;   // 当前层净墙高
 let FD = 8.16, FW = 8.16;   // 当前层进深 / 开间（窗帘判定室内侧用）
-let state = { floor:1, mode:"one", view:"iso", wall:"ghost", ceil:"off", light:"day", tea:"bar" };
+let state = { floor:1, mode:"all", view:"iso", wall:"solid", ceil:"on", light:"day", tea:"bar" };
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xeef1f3);
@@ -3075,9 +3118,12 @@ function buildFloor(fl, yBase){
   }
   const slab=B(houseRoot,M.slab,fl.width,0.12,fl.depth, ox+fl.width/2,yBase-0.12,oz+fl.depth/2);
   slab.receiveShadow=true; slab.userData.floor=yBase;
-  if(state.ceil==="on"){
-    const ceil=B(houseRoot,std({color:0xfaf8f2, roughness:1}),fl.width,0.06,fl.depth, ox+fl.width/2,yBase+CUR_H+0.03,oz+fl.depth/2);
-    ceil.userData.floor=yBase; ceil.castShadow=false;
+  if(state.ceil==="on"||state.ceil==="ghost"){
+    const ceilMat = state.ceil==="ghost"
+      ? std({color:0xb9c4cc, roughness:0.9, transparent:true, opacity:0.13, depthWrite:false})
+      : std({color:0xfaf8f2, roughness:1});
+    const ceil=B(houseRoot,ceilMat,fl.width,0.06,fl.depth, ox+fl.width/2,yBase+CUR_H+0.03,oz+fl.depth/2);
+    ceil.userData.floor=yBase; ceil.castShadow=true; ceil.userData.isCeiling=true;
   }
   const ghost = state.wall==="ghost";
   if(state.wall!=="hide") for(const w of fl.walls) buildWall(w,ox,oz,yBase,ghost);
@@ -3194,7 +3240,7 @@ const fill=new THREE.DirectionalLight(0xdce8ff,0.28); fill.position.set(16,12,-1
 // UI
 const fb=document.getElementById("floorBtns");
 [{k:"1",t:"一层"},{k:"2",t:"二层"},{k:"3",t:"三层"},{k:"all",t:"整体"}].forEach(o=>{
-  const b=document.createElement("div"); b.className="btn"+(o.k==="1"?" on":"");
+  const b=document.createElement("div"); b.className="btn"+(o.k==="all"?" on":"");
   b.textContent=o.t; b.dataset.k=o.k;
   b.onclick=()=>{ [...fb.children].forEach(x=>x.classList.remove("on")); b.classList.add("on");
     state.mode=o.k==="all"?"all":"one"; if(o.k!=="all")state.floor=+o.k; rebuild(); };
@@ -3220,6 +3266,248 @@ rebuild();
 renderStyleBtns();               // 渲染内装 / 外装风格按钮
 document.getElementById("loading").style.display="none";
 animate();
+</script>
+
+<script>
+/* ================= 坐向旋转 · 四季天文日照时间轴 ================= */
+(function(){
+  'use strict';
+  var rotDeg=30;      // 整体向西旋转角
+  var curHour=14;     // 当前模拟时刻（北京时间）
+
+  /* 房屋坐标（世界大地坐标）与时区 */
+  var LAT=23.748210, LNG=111.833503, STD_LNG=120;
+  // 真太阳时相对北京时间的分钟偏移（经度差×4min，东八区标准子午线120°E）
+  var SOLAR_OFF_MIN=(LNG-STD_LNG)*4;              // ≈ -32.67 min
+  var SOLAR_OFF_H=SOLAR_OFF_MIN/60;                // 真太阳时 = 北京时间 + SOLAR_OFF_H
+
+  /* 四季代表日赤纬(度)与说明 */
+  var SEASONS={
+    spring:{name:'春分', date:'3/21', dec:0,     tip:'昼夜平分'},
+    summer:{name:'夏至', date:'6/21', dec:23.44, tip:'昼长夜短·近直射'},
+    autumn:{name:'秋分', date:'9/23', dec:0,     tip:'昼夜平分'},
+    winter:{name:'冬至', date:'12/22',dec:-23.44,tip:'昼短夜长'}
+  };
+  var _m=new Date().getMonth()+1;
+  var curSeason=(_m>=3&&_m<=5)?'spring':(_m>=6&&_m<=8)?'summer':(_m>=9&&_m<=11)?'autumn':'winter';
+
+  function clamp(v,a,b){ return Math.max(a,Math.min(b,v)); }
+  function mix(c1,c2,t){
+    t=clamp(t,0,1);
+    var r1=(c1>>16)&255,g1=(c1>>8)&255,b1=c1&255;
+    var r2=(c2>>16)&255,g2=(c2>>8)&255,b2=c2&255;
+    return (Math.round(r1+(r2-r1)*t)<<16)|(Math.round(g1+(g2-g1)*t)<<8)|Math.round(b1+(b2-b1)*t);
+  }
+  function fmtTime(h){
+    h=((h%24)+24)%24;
+    var hh=Math.floor(h), mm=Math.round((h-hh)*60);
+    if(mm===60){ mm=0; hh=(hh+1)%24; }
+    return (hh<10?'0':'')+hh+':'+(mm<10?'0':'')+mm;
+  }
+
+  /* 天文核心：给定北京时间与赤纬，求太阳高度角alt、方位角az(自正北顺时针) */
+  function solarPos(h,decDeg){
+    var sh=h+SOLAR_OFF_H;                          // 真太阳时
+    var lat=LAT*Math.PI/180, dec=decDeg*Math.PI/180;
+    var Hr=(sh-12)*15*Math.PI/180;                 // 时角
+    var sinAlt=Math.sin(lat)*Math.sin(dec)+Math.cos(lat)*Math.cos(dec)*Math.cos(Hr);
+    var alt=Math.asin(clamp(sinAlt,-1,1));
+    var cosAz=(Math.sin(dec)-Math.sin(alt)*Math.sin(lat))/(Math.cos(alt)*Math.cos(lat));
+    cosAz=clamp(cosAz,-1,1);
+    var az0=Math.acos(cosAz);                      // 0..π
+    var az=Hr<0?az0:(2*Math.PI-az0);               // 上午偏东、下午偏西
+    return {alt:alt,az:az,H:Hr};
+  }
+  /* 日出日落（北京时间）：cosH0 = -tanφ·tanδ */
+  function dayLength(decDeg){
+    var lat=LAT*Math.PI/180, dec=decDeg*Math.PI/180;
+    var cosH0=clamp(-Math.tan(lat)*Math.tan(dec),-1,1);
+    var half=Math.acos(cosH0)*180/Math.PI/15;      // 真太阳时半天长(h)
+    var noon=12-SOLAR_OFF_H;                       // 北京时间正午
+    return {dawn:noon-half, dusk:noon+half, noon:noon,
+            hours:half*2};
+  }
+  function skyColorForAlt(alt){
+    if(alt<=-0.10) return 0x0e1729;
+    if(alt<0) return mix(0x0e1729,0xd98a5a,(alt+0.10)/0.10);
+    if(alt<0.14) return mix(0xd98a5a,0x86b6e0,alt/0.14);
+    return mix(0x86b6e0,0xb9d7ed,clamp((alt-0.14)/0.7,0,1));
+  }
+
+  function applyTimeLight(h){
+    h=clamp(h,0,24);
+    var dec=SEASONS[curSeason].dec;
+    var sp=solarPos(h,dec), alt=sp.alt, az=sp.az;
+    var isDay=alt>0;
+    var day=clamp(Math.sin(alt)*1.7,0,1);          // 光强随太阳高度
+    var warm=clamp(1-Math.sin(alt)*3.0,0,1);       // 低角度偏暖
+
+    state.light = isDay ? 'day' : 'night';
+
+    // 三维坐标：+X东 +Z南；方位角az自正北顺时针 → 东=sin(az), 北=cos(az)→z=-cos(az)
+    var hr=Math.cos(alt)*30;
+    sun.position.set(Math.sin(az)*hr, Math.max(0.5,Math.sin(alt)*30), -Math.cos(az)*hr);
+    // 室内阳光只按“窗户投进”模拟：太阳为主光源，墙体/屋顶遮挡、仅窗洞透光成光斑。
+    // 提高 sun 占比、压低无阴影的 hemi/fill，避免室内被环境光均匀冲淡。
+    sun.intensity = 1.05*day;
+    sun.color.setRGB(1, 0.96-0.34*warm, 0.90-0.56*warm);
+
+    hemi.intensity = 0.10+0.22*day;   // 白天仅弱环境光，光斑由窗光主导
+    hemi.color.set(mix(0x46577a,0xffffff,day));
+    hemi.groundColor.set(mix(0x201a16,0xe6dfd2,day));
+    fill.intensity = 0.02+0.08*day;   // 补光压到很低，不再泛亮室内
+    if(applyLighting._amb) applyLighting._amb.intensity = 0.035*(1-day);
+
+    var col=skyColorForAlt(alt);
+    if(scene.background && scene.background.set) scene.background.set(col);
+    if(scene.fog) scene.fog.color.set(col);
+
+    // 室内灯入夜点亮
+    for(var i=0;i<LAMPS.length;i++) LAMPS[i].intensity = isDay?0:(LAMPS[i].userData.base||0.3)*1.35;
+    if(M.lampGlow && M.lampGlow.color) M.lampGlow.color.set(isDay?0xf4ecda:0xffd99a);
+    if(M.winGlass){
+      M.winGlass.color.set(isDay?0x9cc3d6:0x18222d);
+      M.winGlass.emissiveIntensity = isDay?0.60:0.04;
+    }
+    houseRoot.traverse(function(o){ if(o.userData && o.userData.dayOnly) o.visible=!isDay; });
+    // 天花板：开=真实存在且投影挡光（窗光才是唯一室内光源）；关=隐藏且不投影。
+    // 每次重算日照都强制同步，杜绝"开关显示开、天花却不起作用导致从房顶直晒"。
+    houseRoot.traverse(function(o){
+      if(o.userData && o.userData.isCeiling){
+        var on=(state.ceil==="on"||state.ceil==="ghost");
+        o.visible=on; o.castShadow=on;
+      }
+    });
+
+    document.getElementById('timeVal').textContent=fmtTime(h);
+    Array.prototype.forEach.call(document.querySelectorAll('#lightBtns .btn'),function(b){
+      if((b.dataset.light==='night')===!isDay) b.classList.add('on'); else b.classList.remove('on');
+    });
+  }
+  // 包装主脚本 applyLighting：风格切换 / rebuild 后重套光照，并让玻璃不投影（阳光透窗入室）
+  var _baseApplyLighting = applyLighting;
+  applyLighting = function(){
+    _baseApplyLighting();
+    // 玻璃不投影：阳光才能穿过窗洞射入室内，在地板/家具上形成窗格光斑
+    houseRoot.traverse(function(o){
+      if(o.isMesh && (o.material===M.winGlass || o.material===M.glass)) o.castShadow=false;
+    });
+    applyTimeLight(curHour);
+  };
+
+  function setHour(h){
+    curHour=clamp(+h,0,24);
+    applyTimeLight(curHour);
+    var r=document.getElementById('timeRange'); if(r) r.value=curHour;
+  }
+  function refreshSeasonUI(){
+    var s=SEASONS[curSeason], dl=dayLength(s.dec);
+    Array.prototype.forEach.call(document.querySelectorAll('#timebar .tb-season'),function(b){
+      if(b.dataset.season===curSeason) b.classList.add('on'); else b.classList.remove('on');
+    });
+    document.getElementById('tbDawn').textContent=fmtTime(dl.dawn)+' 日出';
+    document.getElementById('tbDusk').textContent=fmtTime(dl.dusk)+' 日落';
+    document.getElementById('tbInfo').textContent=s.name+' '+s.date+' · '+s.tip;
+  }
+  function applyRot(){
+    // 坐向固化：默认西偏 30°，菜单入口已取消。rotDeg>0=向西；+X东+Z南，绕+Y正角=北转向西。
+    houseRoot.rotation.y = rotDeg*Math.PI/180;
+  }
+
+  /* ---------- 地面 + 周边环境（固定世界方位，不随房屋坐向旋转） ----------
+     方位约定：+X东 -X西 +Z南 -Z北。房屋只转自身，环境保持绝对东南西北。 */
+  var envRoot = new THREE.Group();
+  scene.add(envRoot);
+  function emat(color,rough,metal){
+    return new THREE.MeshStandardMaterial({color:color, roughness:rough==null?0.95:rough,
+      metalness:metal||0, fog:true});
+  }
+  function ebox(parent,mat,w,h,d,x,y,z){
+    var m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);
+    m.position.set(x,y,z); m.receiveShadow=true; parent.add(m); return m;
+  }
+  function buildEnvironment(){
+    // 基底地面（承接建筑投影），草地色；略低于一层楼板底面 y=-0.18
+    var ground=new THREE.Mesh(new THREE.PlaneGeometry(220,220), emat(0x8a9c6e));
+    ground.rotation.x=-Math.PI/2; ground.position.y=-0.19; ground.receiveShadow=true;
+    envRoot.add(ground);
+
+    // 西侧草地（-X）：一块更绿的草坡 + 零散草丛
+    var grass=new THREE.Mesh(new THREE.PlaneGeometry(46,74), emat(0x789557));
+    grass.rotation.x=-Math.PI/2; grass.position.set(-27,-0.185,0); grass.receiveShadow=true;
+    envRoot.add(grass);
+    var bushMat=emat(0x5f7f43);
+    for(var b=0;b<10;b++){
+      var bs=new THREE.Mesh(new THREE.SphereGeometry(1.1+(b%3)*0.4,7,5),bushMat);
+      bs.position.set(-14-(b%5)*6,-0.05,-24+(b*9)%48); bs.scale.y=0.6; bs.castShadow=true;
+      envRoot.add(bs);
+    }
+
+    // 东侧水田（+X）：4 块水面 + 田埂。田块长轴走向与房屋坐向一致（同步 rotDeg）。
+    var waterMat=emat(0x93bcc9,0.28,0.12);
+    var paddyRoot=new THREE.Group();
+    paddyRoot.rotation.y=rotDeg*Math.PI/180;   // 与房屋同角度旋转：田埂/水面长轴随房屋走向
+    envRoot.add(paddyRoot);
+    for(var i=0;i<4;i++){
+      var wx=14+i*6.2, wz=2+(i%2)*1.6;
+      ebox(paddyRoot,emat(0x9a8f70),0.5,0.14,17,wx-3.1,-0.12,wz);     // 田埂
+      var paddy=new THREE.Mesh(new THREE.PlaneGeometry(5.8,16),waterMat);
+      paddy.rotation.x=-Math.PI/2; paddy.position.set(wx,-0.13,wz); paddy.receiveShadow=true;
+      paddyRoot.add(paddy);
+    }
+
+    // 北侧晒谷地（-Z）：土黄晒谷坪 + 谷堆
+    ebox(envRoot,emat(0xc7b899),36,0.1,13,0,-0.14,-23);
+    var grainMat=emat(0xd9c47c);
+    for(var j=0;j<6;j++){
+      var heap=new THREE.Mesh(new THREE.ConeGeometry(1.5,0.85,10),grainMat);
+      heap.position.set(-14+j*5.6,-0.05,-23+(j%2?2.4:-2.4)); heap.castShadow=true;
+      envRoot.add(heap);
+    }
+
+    // 南侧望山（+Z）：低多边形青灰山丘，远近视差
+    var peaks=[[-18,38,12,9],[1,46,17,13],[19,40,12,9],[-31,50,14,11],[31,52,15,10]];
+    var mtMat=emat(0x70836c,1);
+    peaks.forEach(function(p){
+      var m=new THREE.Mesh(new THREE.ConeGeometry(p[2],p[3],6),mtMat);
+      m.position.set(p[0],p[3]/2-0.2,p[1]); m.rotation.y=p[0]*0.07; envRoot.add(m);
+    });
+  }
+
+  /* ---------- UI 绑定 ---------- */
+  Array.prototype.forEach.call(document.querySelectorAll('#lightBtns .btn'),function(b){
+    b.onclick=function(){
+      Array.prototype.forEach.call(document.querySelectorAll('#lightBtns .btn'),function(x){x.classList.remove('on');});
+      b.classList.add('on');
+      setHour(b.dataset.light==='night'?22:13);
+    };
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('#timebar .tb-season'),function(b){
+    b.onclick=function(){ curSeason=b.dataset.season; refreshSeasonUI(); applyTimeLight(curHour); };
+  });
+  document.getElementById('timeRange').addEventListener('input',function(e){ setHour(e.target.value); });
+  var playTimer=null, playBtn=document.getElementById('timePlay');
+  playBtn.onclick=function(){
+    if(playTimer){ clearInterval(playTimer); playTimer=null; playBtn.textContent='▶'; return; }
+    playBtn.textContent='❚❚';
+    // 动态调速：白天慢、夜晚快。用当前季节太阳高度角平滑过渡（与四季算法一致）。
+    playTimer=setInterval(function(){
+      var sp=solarPos(curHour, SEASONS[curSeason].dec);
+      var lit=clamp(Math.sin(sp.alt)*6,0,1);        // 白天≈1、夜晚≈0
+      var step=0.035+(1-lit)*0.165;                 // 白天 0.035h/tick，夜间 0.20h/tick
+      var h=curHour+step; setHour(h>=24?0:h);
+    },60);
+  };
+
+  document.getElementById('legend').style.display='none';
+
+  /* ---------- 启动 ---------- */
+  buildEnvironment();
+  applyLighting();          // 初始也执行玻璃不投影处理（主脚本初始构建在包装之前）
+  applyRot();
+  refreshSeasonUI();
+  setHour(curHour);
+})();
 </script>
 </body>
 </html>
