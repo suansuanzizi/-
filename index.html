@@ -2626,7 +2626,7 @@ function buildBarPendant(g,f){
   // 分格线
   const n = Math.max(3, Math.round(L/0.4));
   for(let i=1;i<n;i++) B(g, M.metalDark, 0.012, 0.02, Math.min(Dp,0.16)+0.002, L*i/n, y0-0.036, cz);
-  addPoint(g, 0xffe6b8, 0.75, 7.0, cx, y0-0.10, cz);
+  addDown(g, 0xffe6b8, 0.75, 7.0, cx, y0-0.10, cz, 1.05, 0.90);
 }
 
 // —— 窗帘：亚麻布束帘（每樘窗两端各一束，落地）——
@@ -2702,16 +2702,24 @@ function buildCurtain(g, W, sill, head, t, dirIn, hBunch){
 // ---------- 天花吸顶灯（茶室等无主灯空间） ----------
 function buildCeilingLight(g,f){
   const cx=f.cx, cz=f.cz, r=Math.max(0.28, f.r||1.6*0.1);
-  const y = CUR_H - 0.02;
+  const yTop = CUR_H - 0.02;                 // 紧贴天花的安装面
+  // 茶室是玻璃盒 + 敞开围栏，灯贴着天花时从室外完全看不见（整栋只有这一盏"白天也显示"，
+  // 故以 dayv 作为标记）→ 单独做成短吊式，挂进房间里，隔玻璃/围栏也能一眼看到它亮着。
+  const drop = f.dayv ? 0.40 : 0;
+  const y = yTop - drop;
   // 业主意见：除客厅（吊灯）与三层茶室外，其余房间的吸顶灯只在夜间模式显示
   const lg = new THREE.Group(); g.add(lg);
   lg.userData.dayOnly = !f.dayv;
+  if(drop>0) C(lg, M.metalDark, 0.012, 0.012, drop, cx, yTop-drop/2, cz, 12);   // 吊杆
   C(lg, M.metalDark, r*1.16, r*1.16, 0.035, cx, y-0.02, cz, 28);         // 底盘
   C(lg, M.lampGlow,  r*1.00, r*1.00, 0.05, cx, y-0.06, cz, 28);          // 发光面板
   C(lg, M.woodDark,  r*1.06, r*1.06, 0.018, cx, y-0.006, cz, 28);        // 装饰压环
+  // 朝上的发光盘：整体/鸟瞰视角是从上往下看，只有底盘与压环会被看到，
+  // 少了这一片就成了一块"深色圆斑"，夜里像是没装灯（玻璃茶室尤为明显）。
+  C(lg, M.lampGlow,  r*0.62, r*0.62, 0.030, cx, y+0.005, cz, 24);
   const ring = new THREE.Mesh(new THREE.TorusGeometry(r*1.02, 0.012, 8, 34), M.woodDark);
   ring.rotation.x = Math.PI/2; ring.position.set(cx, y-0.04, cz); lg.add(ring);
-  addPoint(lg, 0xffe9c4, 1.08, Math.max(3.8, r*2.9), cx, y-0.30, cz);    // 夜间天花灯亮度（业主意见：再调亮一档）
+  addDown(lg, 0xffe9c4, 1.08, Math.max(3.8, r*2.9), cx, y-0.30, cz, 0.95, 0.86);    // 夜间天花灯亮度（业主意见：再调亮一档）
 }
 
 // ---------- 墙面挂画（画框 + 卡纸 + 画面 + 可调挂线） ----------
@@ -2767,29 +2775,50 @@ function buildPlant(g,f){
     S(g, Math.random()>0.5?M.leaf:M.leafDk, r*(0.7+Math.random()*0.3), cx+p[0]*r, top+r*0.6+p[1]*r, cz+p[2]*r);
   });
 }
-// 光源预算：整体模式只保留环境/太阳光，避免 20+ 点光源拖垮渲染
+// 灯具驱动布光：每盏光都对应场景里真实存在的灯具（吸顶灯/吊灯/落地灯/壁灯/长条灯），
+// 整体模式不另设"房间中心补光"，只把真实灯具的射程/强度按整体视角放大一档。
 let LITE=false;
 const LAMPS=[];                       // 夜间开灯模式使用的灯具清单
 function addPoint(g,color,inten,dist,x,y,z){
-  if(LITE) return null;
+  if(LITE){
+    // 整体视角：灯位不动（光斑位置＝真实灯位），放大射程让隔着楼层/外墙也能透出来；
+    // 色温统一压到暖黄——多点叠加后若仍用近白色，会把室内冲成冷白，看不出"灯"的味道。
+    inten*=0.55; dist=Math.min(8.5, dist*2.20);
+    const _c=new THREE.Color(color).lerp(new THREE.Color(0xffb877), 0.55);
+    color=_c.getHex();
+  }
   const p=new THREE.PointLight(color,inten,dist,2);
   p.position.set(x,y,z); p.userData.base=inten; p.intensity=0; g.add(p);
   LAMPS.push(p);
   return p;
+}
+// 吸顶灯/吊灯/落地灯在整体模式下用"向下射灯"：光只朝下成一片光池，
+// 贴着白天花也不会把楼板打爆，也不会把光漫到上一层；单层模式仍走原来的全向点光（零改动）。
+function addDown(g,color,inten,dist,x,y,z,ang,pen){
+  if(!LITE) return addPoint(g,color,inten,dist,x,y,z);
+  inten*=0.85; dist=Math.min(9.5, dist*1.85);
+  const _c=new THREE.Color(color).lerp(new THREE.Color(0xffb877), 0.55);
+  const s=new THREE.SpotLight(_c.getHex(), inten, dist, ang||0.98, pen||0.92, 2);
+  s.position.set(x,y,z);
+  s.target.position.set(x, y-1.2, z);          // 竖直向下
+  g.add(s); g.add(s.target);
+  s.userData.base=inten; s.intensity=0;
+  LAMPS.push(s);
+  return s;
 }
 function buildFloorLamp(g,f){
   const cx=f.cx, cz=f.cz;
   C(g,M.metalDark,0.13,0.13,0.03, cx,0.015,cz);
   C(g,M.metal,0.012,0.012,1.35, cx,0.7,cz);
   C(g,M.lampGlow,0.18,0.24,0.28, cx,1.5,cz,18);
-  addPoint(g,0xffe6b0,0.45,4,cx,1.5,cz);
+  addDown(g,0xffe6b0,0.45,4,cx,1.5,cz, 1.15, 0.95);
 }
 function buildPendant(g,f){
   const cx=f.cx, cz=f.cz;
   C(g,M.metalDark,0.006,0.006,0.45, cx,WALL_H-0.25,cz);
   C(g,M.woodDark,0.22,0.10,0.18, cx,WALL_H-0.55,cz,18);
   S(g,M.lampGlow,0.06,cx,WALL_H-0.63,cz);
-  addPoint(g,0xffe2a8,0.6,6,cx,WALL_H-0.7,cz);
+  addDown(g,0xffe2a8,0.6,6,cx,WALL_H-0.7,cz, 1.20, 0.90);
 }
 function buildTeaSet(g,f){
   // 与平面口径一致：1.0×1.0 方茶桌 + 茶盘茶壶三杯 + 四只圆凳
@@ -3129,7 +3158,11 @@ function buildFloor(fl, yBase){
   if(state.wall!=="hide") for(const w of fl.walls) buildWall(w,ox,oz,yBase,ghost);
   for(const r of (fl.railings||[])) buildRailing(r,ox,oz,yBase);
   for(const f of fl.furniture) buildFurniture(f,ox,oz,yBase);
-  // 室内环境光（每房间中心一个暖光点；整体模式省略以保帧率）
+  // 室内环境光：单层模式每间房一个暖光点；整体模式按预算给主要房间布光，
+  // 保证夜间从鸟瞰/外观也能看出"屋里亮着灯"（否则整体模式一盏室内灯都没有，夜里是一片白模）
+  // 室内布光：单层模式保留"每间房一个暖光点"的柔和底光；整体模式不开房间补光——
+  // 夜间照明完全由上面 buildFurniture 里那些真实灯具的点光/射灯决定，
+  // 于是"哪间房装了灯、灯在什么位置"直接体现在夜景的明暗分布上（没装灯的过道自然偏暗）。
   if(!LITE) for(const r of fl.rooms){
     if(r.name.indexOf("卫生间")>=0) continue;
     const cx=ox+(r.x1+r.x2)/2, cz=oz+(r.z1+r.z2)/2;
@@ -3352,11 +3385,28 @@ animate();
     sun.intensity = 1.05*day;
     sun.color.setRGB(1, 0.96-0.34*warm, 0.90-0.56*warm);
 
-    hemi.intensity = 0.10+0.22*day;   // 白天仅弱环境光，光斑由窗光主导
+    hemi.intensity = 0.14+0.20*day;   // 夜间留一点冷月光，让建筑轮廓/檐口有层次，不至死黑
     hemi.color.set(mix(0x46577a,0xffffff,day));
     hemi.groundColor.set(mix(0x201a16,0xe6dfd2,day));
     fill.intensity = 0.02+0.08*day;   // 补光压到很低，不再泛亮室内
-    if(applyLighting._amb) applyLighting._amb.intensity = 0.035*(1-day);
+    if(applyLighting._amb) applyLighting._amb.intensity = 0.050*(1-day);
+
+    // 夜间把周边地面/草地压暗去饱和：避免一楼室内暖光溢到草地形成突兀的绿色光圈
+    if(envRoot){
+      if(!applyTimeLight._envBase){
+        applyTimeLight._envBase=[];
+        envRoot.traverse(function(o){
+          if(o.isMesh && o.material && o.material.isMeshStandardMaterial){
+            applyTimeLight._envBase.push({m:o.material, c:o.material.color.clone()});
+          }
+        });
+      }
+      for(var ei=0;ei<applyTimeLight._envBase.length;ei++){
+        var it=applyTimeLight._envBase[ei];
+        if(isDay) it.m.color.copy(it.c);
+        else it.m.color.copy(it.c).multiplyScalar(0.14);
+      }
+    }
 
     var col=skyColorForAlt(alt);
     if(scene.background && scene.background.set) scene.background.set(col);
@@ -3366,8 +3416,18 @@ animate();
     for(var i=0;i<LAMPS.length;i++) LAMPS[i].intensity = isDay?0:(LAMPS[i].userData.base||0.3)*1.35;
     if(M.lampGlow && M.lampGlow.color) M.lampGlow.color.set(isDay?0xf4ecda:0xffd99a);
     if(M.winGlass){
-      M.winGlass.color.set(isDay?0x9cc3d6:0x18222d);
-      M.winGlass.emissiveIntensity = isDay?0.60:0.04;
+      // 整体外观：夜里窗户透出室内暖光（"屋里亮着灯"的关键线索）；单层室内视角仍是窗外夜色
+      var allNight = (!isDay && state.mode==="all");
+      if(allNight){
+        // 玻璃只轻微自发光（模拟室内光映在玻璃上的辉光），保持通透能看到室内被照亮的家具
+        M.winGlass.color.set(0xffcf9c);
+        M.winGlass.emissive.setHex(0xff9d4e);
+        M.winGlass.emissiveIntensity = 0.12;   // 只留一点玻璃辉光，主要靠室内灯透出来
+      }else{
+        M.winGlass.color.set(isDay?0x9cc3d6:0x18222d);
+        M.winGlass.emissive.setHex(0x16303c);
+        M.winGlass.emissiveIntensity = isDay?0.60:0.04;
+      }
     }
     houseRoot.traverse(function(o){ if(o.userData && o.userData.dayOnly) o.visible=!isDay; });
     // 天花板：开=真实存在且投影挡光（窗光才是唯一室内光源）；关=隐藏且不投影。
@@ -3456,13 +3516,21 @@ animate();
       paddyRoot.add(paddy);
     }
 
-    // 北侧晒谷地（-Z）：土黄晒谷坪 + 谷堆
-    ebox(envRoot,emat(0xc7b899),36,0.1,13,0,-0.14,-23);
-    var grainMat=emat(0xd9c47c);
+    // 正门晒谷地：正门开在首层北墙（平面 x 1.03~3.59），墙外为 -Z。
+    // 晒谷坪以门洞中线为轴、与房屋同角度旋转，从门槛（外墙皮 平面 y=-0.1）起向院外铺开，
+    // 而不是像原来那样横跨整个北侧、与坐向错开 30°。
+    var YARD_CX = 2.31-4.08;      // 门洞中线 → 局部 x = -1.77
+    var YARD_Z0 = -0.1-4.75;      // 首层外墙皮 → 局部 z = -4.85（北挑 1300 的门廊就落在坪上）
+    var YARD_W  = 12, YARD_D = 11;
+    var yardRoot=new THREE.Group();
+    yardRoot.rotation.y=rotDeg*Math.PI/180;
+    envRoot.add(yardRoot);
+    ebox(yardRoot,emat(0xb6a380,1),YARD_W,0.12,YARD_D, YARD_CX,-0.13, YARD_Z0-YARD_D/2);   // 三合土晒坪
+    var grainMat=emat(0xc9ae63);
     for(var j=0;j<6;j++){
-      var heap=new THREE.Mesh(new THREE.ConeGeometry(1.5,0.85,10),grainMat);
-      heap.position.set(-14+j*5.6,-0.05,-23+(j%2?2.4:-2.4)); heap.castShadow=true;
-      envRoot.add(heap);
+      var heap=new THREE.Mesh(new THREE.ConeGeometry(1.4,0.8,10),grainMat);
+      heap.position.set(YARD_CX+(j%3-1)*3.8, -0.04, YARD_Z0-3.0-Math.floor(j/3)*4.6);
+      heap.castShadow=true; yardRoot.add(heap);
     }
 
     // 南侧望山（+Z）：低多边形青灰山丘，远近视差
