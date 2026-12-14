@@ -2509,7 +2509,7 @@ function stairRiserMat(){
 function buildStairs(g,f){
   // 双跑折返楼梯（U型）：一跑上半层 → 中间梯台转向 → 二跑上到上层楼面
   // 布局：两跑沿走向并排、两侧顶到墙；中央留 160 梯井，扶手立在井侧（贴墙侧不设扶手）
-  const H = (LITE ? (f.rise || CUR_H) : CUR_H), path = f.to || "W";
+  const H = (f.forceRise!==undefined ? f.forceRise : (LITE ? (f.rise || CUR_H) : CUR_H)), path = f.to || "W";   // ROOF-STAIRWELL v1
   const alongX = (path==="W"||path==="E");
   const runW  = alongX ? f.w : f.d;        // 走向总长
   const spanW = alongX ? f.d : f.w;        // 横向总宽（两跑 + 中央梯井）
@@ -3304,23 +3304,75 @@ function clearHouse(){
 }
 
 function buildRoof(){
-  const W=WMAX, D=DMAX, y=H_TOTAL, ov=0.95, t=0.18, ph=0.45;   // 大挑檐 950（业主意见：屋檐加长）
+  // ROOF-STAIRWELL v1
+  const W=WMAX, D=DMAX, y=H_TOTAL, ov=0.95, t=0.18, ph=0.45;   // 大挑檐 950
+  // 三层楼梯井（屋面板开洞对齐此井，让楼梯直通屋面）
+  const fL3=DATA.floors[2], st=fL3.furniture.find(x=>x.fn==="stairs");
+  const sox=-WMAX/2, soz=-DMAX/2+(fL3.zOff||0);
+  const SX=sox+st.x, SZ=soz+st.z, SW=st.w, SD=st.d;
+  const HX1=SX, HX2=SX+SW, HZ1=SZ, HZ2=SZ+SD;
+  const deck=y+0.26;                       // 屋面完成面标高
   const g=new THREE.Group(); houseRoot.add(g); g.userData.floor=y;
-  B(g, std({color:0xf7f4ec, roughness:0.92}), W+ov*2, 0.26, D+ov*2, 0, y+0.13, 0);         // 屋面板
-  B(g, std({color:0xe6dfce, roughness:0.9}), W+ov*2+0.10, 0.06, D+ov*2+0.10, 0, y+0.03, 0); // 檐口出挑线
-  B(g, std({color:0xdcd3c1, roughness:0.9}), W+ov*2+0.06, 0.10, D+ov*2+0.06, 0, y-0.06, 0); // 檐口二级线脚
-  B(g, std({color:0xcfc6b2, roughness:0.92}), W+ov*2-0.02, 0.16, D+ov*2-0.02, 0, y-0.19, 0); // 檐下阴影板
-  B(g, std({color:0xf2ecdf, roughness:0.95}), W+ov*2-0.10, 0.30, D+ov*2-0.10, 0, y-0.40, 0); // 檐口加厚（挑檐侧壁）
-  // 檐口木封边（原木风：石材檐口下压一道木线）
+  // 带矩形洞的屋面板（洞外四块拼合）
+  function roofPlate(mat, pw, th, pd, yc){
+    const X=-pw/2, Z=-pd/2;
+    const add=(x1,z1,x2,z2)=>{ if(x2-x1<=0.002||z2-z1<=0.002) return;
+      const m=B(g,mat,x2-x1,th,z2-z1,(x1+x2)/2,yc,(z1+z2)/2); m.receiveShadow=true; };
+    add(X,Z,pw/2,HZ1); add(X,HZ2,pw/2,pd/2);   // 修复：后块终点应为 +pd/2（原误写 Z+pd/2=0 导致整块被跳过）
+    add(X,HZ1,HX1,HZ2); add(HX2,HZ1,pw/2,HZ2);
+  }
+  roofPlate(std({color:0xf7f4ec, roughness:0.92}), W+ov*2, 0.26, D+ov*2, y+0.13);          // 屋面板
+  roofPlate(std({color:0xe6dfce, roughness:0.9}),  W+ov*2+0.10, 0.06, D+ov*2+0.10, y+0.03); // 檐口出挑线
+  roofPlate(std({color:0xdcd3c1, roughness:0.9}),  W+ov*2+0.06, 0.10, D+ov*2+0.06, y-0.06); // 檐口二级线脚
+  roofPlate(std({color:0xcfc6b2, roughness:0.92}), W+ov*2-0.02, 0.16, D+ov*2-0.02, y-0.19); // 檐下阴影板
+  roofPlate(std({color:0xf2ecdf, roughness:0.95}), W+ov*2-0.10, 0.30, D+ov*2-0.10, y-0.40); // 檐口加厚
+  // 檐口木封边
   const fw2 = 0.055, fy = y - 0.545, fL = W+ov*2-0.10, fD = D+ov*2-0.10;
   B(g, M.woodDark, fL, fw2, 0.03, 0, fy, -(fD/2)+0.015);
   B(g, M.woodDark, fL, fw2, 0.03, 0, fy,  (fD/2)-0.015);
   B(g, M.woodDark, 0.03, fw2, fD, -(fL/2)+0.015, fy, 0);
   B(g, M.woodDark, 0.03, fw2, fD,  (fL/2)-0.015, fy, 0);
-  B(g, M.wall, W+ov*2, ph, t, 0, y+0.24+ph/2, -(D/2+ov-t/2));                             // 女儿墙
+  // 女儿墙
+  B(g, M.wall, W+ov*2, ph, t, 0, y+0.24+ph/2, -(D/2+ov-t/2));
   B(g, M.wall, W+ov*2, ph, t, 0, y+0.24+ph/2,  (D/2+ov-t/2));
   B(g, M.wall, t, ph, D+ov*2-t*2, -(W/2+ov-t/2), y+0.24+ph/2, 0);
   B(g, M.wall, t, ph, D+ov*2-t*2,  (W/2+ov-t/2), y+0.24+ph/2, 0);
+
+  // ---- 三层直通屋面楼梯：复用双跑折返楼梯，forceRise 不受单层/整体模式影响 ----
+  const rise = deck - (fL3.base||0);
+  const sg=new THREE.Group(); sg.position.set(SX, fL3.base||0, SZ); houseRoot.add(sg);
+  sg.userData.floor=fL3.base||0;
+  buildStairs(sg, {fn:"stairs", w:SW, d:SD, to:"W", forceRise:rise, land:1});
+
+  // ---- 出屋面楼梯间（头部小屋）：西/北/南墙 + 东墙门洞 + 高窗 + 压顶 ----
+  const tw=0.18, hh=2.35, wy=deck+hh/2;
+  const hx1=HX1-0.12, hx2=HX2+0.50;      // 东侧留 0.5m 门前台面
+  const hz1=HZ1-0.12, hz2=HZ2+0.12;
+  const CCX=(hx1+hx2)/2, CCZ=(hz1+hz2)/2, WW=hx2-hx1, DD=hz2-hz1;
+  // 西墙（实）
+  B(g, M.wall, tw, hh, DD, hx1, wy, CCZ).castShadow=true;
+  // 北墙（实）+ 高窗（磨砂玻璃带）
+  B(g, M.wall, WW, hh, tw, CCX, wy, hz1).castShadow=true;
+  B(g, M.winGlass, WW*0.46, 0.52, 0.03, CCX, deck+hh*0.66, hz1-0.11);
+  B(g, M.winFrame, WW*0.46+0.06, 0.05, 0.05, CCX, deck+hh*0.66+0.28, hz1-0.12);
+  B(g, M.winFrame, WW*0.46+0.06, 0.05, 0.05, CCX, deck+hh*0.66-0.28, hz1-0.12);
+  // 南墙（实）
+  B(g, M.wall, WW, hh, tw, CCX, wy, hz2).castShadow=true;
+  // 东墙：门洞(宽0.90, 高2.05, 偏南对准楼梯到达端)
+  const doorW=0.90, doorH=2.05, dcz=HZ2-0.72, d1=dcz-doorW/2, d2=dcz+doorW/2;
+  B(g, M.wall, tw, hh, d1-hz1, hx2, wy, (hz1+d1)/2).castShadow=true;
+  B(g, M.wall, tw, hh, hz2-d2, hx2, wy, (d2+hz2)/2).castShadow=true;
+  B(g, M.wall, tw, hh-doorH, doorW, hx2, deck+doorH+(hh-doorH)/2, dcz).castShadow=true;
+  // 门套 + 木门扇（半开）
+  B(g, M.doorFrame, tw+0.05, doorH+0.06, doorW+0.06, hx2, deck+doorH/2, dcz);
+  const leaf=B(g, M.woodDark, 0.05, doorH-0.06, doorW-0.08, hx2+0.06, deck+(doorH-0.06)/2, dcz);
+  leaf.rotation.y=-0.32;
+  // 门前台面（补齐东墙外挑至屋面）
+  B(g, std({color:0xf2ecdf, roughness:0.95}), 0.50, 0.10, DD, HX2+0.25, deck-0.05, CCZ).receiveShadow=true;
+  // 楼梯间小屋面（压顶，四周出挑 0.16）
+  const cy=deck+hh;
+  B(g, std({color:0xf7f4ec, roughness:0.92}), WW+0.32, 0.16, DD+0.32, CCX, cy+0.08, CCZ).castShadow=true;
+  B(g, std({color:0xe6dfce, roughness:0.9}),  WW+0.40, 0.05, DD+0.40, CCX, cy+0.19, CCZ);
 }
 
 function rebuild(){
@@ -3330,10 +3382,10 @@ function rebuild(){
   const shown = state.mode==="all" ? [0,1,2] : [state.floor-1];
   shown.forEach((idx,k)=>{
     const fl=DATA.floors[idx];
-    const yBase = state.mode==="all" ? (fl.base||0) : 0;
+    const yBase = (fl.base||0);   // ROOF-STAIRWELL v1: 单层也落真实标高
     buildFloor(fl,yBase);
   });
-  if(state.mode==="all") buildRoof();
+  if(state.mode==="all" || (state.mode==="one" && state.floor===3)) buildRoof();
   applyLighting();
   applyView();
 }
@@ -3369,16 +3421,17 @@ function applyView(){
   const fl=DATA.floors[idx];
   const w=fl.width, d=DATA.floors[state.mode==="all"?2:state.floor-1].depth;
   const H=state.mode==="all"?H_TOTAL:(fl.h||WALL_H);
+  const yb=state.mode==="all"?0:(fl.base||0);   // ROOF-STAIRWELL v1
   const span=Math.max(w,d);
   if(state.view==="top"){
-    camera.position.set(0, span*1.5, 0.01);
-    controls.target.set(0,state.mode==="all"?H/2:0,0);
+    camera.position.set(0, yb+span*1.5, 0.01);
+    controls.target.set(0,state.mode==="all"?H/2:yb,0);
   } else if(state.view==="iso"){
-    camera.position.set(span*0.95, span*0.85, span*0.95);
-    controls.target.set(0,state.mode==="all"?H/2:H*0.4,0);
+    camera.position.set(span*0.95, yb+span*0.85, span*0.95);
+    controls.target.set(0,state.mode==="all"?H/2:yb+H*0.4,0);
   } else {
-    camera.position.set(span*0.62,H*0.75,span*0.95);
-    controls.target.set(0,state.mode==="all"?H/2:H*0.45,0);
+    camera.position.set(span*0.62,yb+H*0.75,span*0.95);
+    controls.target.set(0,state.mode==="all"?H/2:yb+H*0.45,0);
   }
   camera.lookAt(controls.target); controls.update();
 }
@@ -3651,6 +3704,30 @@ animate();
       g.globalAlpha=1;
     },128);
   }
+  // 金黄水稻田：金黄底 + 一行行稻垄竖纹 + 稻穗颗粒 + 细噪声
+  function riceTex(){
+    return canvasTex(function(g,S){
+      var grd=g.createLinearGradient(0,0,0,S);
+      grd.addColorStop(0,'#e8c25f'); grd.addColorStop(0.5,'#dcb047'); grd.addColorStop(1,'#c99a38');
+      g.fillStyle=grd; g.fillRect(0,0,S,S);
+      var rows=18;                                   // 一行行插秧的稻垄
+      for(var r=0;r<rows;r++){
+        var x=S*(r+0.5)/rows, w=S/rows;
+        g.globalAlpha=0.10+Math.random()*0.09;
+        g.fillStyle=(r%2)?'#8f6a22':'#fff0ad';
+        g.fillRect(x-w*0.34,0,w*0.68,S);
+        for(var k=0;k<26;k++){                        // 行内稻穗点
+          g.globalAlpha=0.18+Math.random()*0.30;
+          g.fillStyle=Math.random()<0.55?'#a97c24':'#ffe08a';
+          g.beginPath(); g.ellipse(x+(Math.random()-0.5)*w*0.6, Math.random()*S, w*0.12, 1.4+Math.random()*1.8, 0,0,6.2832); g.fill();
+        }
+      }
+      g.globalAlpha=1;
+      var id=g.getImageData(0,0,S,S),dd=id.data;
+      for(var i=0;i<dd.length;i+=4){ var n=(Math.random()-0.5)*14; dd[i]+=n;dd[i+1]+=n;dd[i+2]+=n; }
+      g.putImageData(id,0,0);
+    },128);
+  }
   // 三合土 / 田埂：底色 + 色斑 + 砂砾点 + 颗粒噪声
   function soilTex(cBase,cDark){
     return canvasTex(function(g,S){
@@ -3763,15 +3840,15 @@ animate();
       envRoot.add(bs);
     }
 
-    // 东侧水田（+X）：4 块水面 + 田埂。田块长轴走向与房屋坐向一致（同步 rotDeg）。
-    var waterMat=emat(0xffffff,0.26,0.14, rep(envCache("water",function(){return waterTex('#93bcc9');}),2,6));
+    // 东侧金黄水稻田（+X）：4 块稻田 + 田埂。田块长轴走向与房屋坐向一致（同步 rotDeg）。
+    var riceMat=emat(0xffffff,0.95,0, rep(envCache("rice",function(){return riceTex();}),2,6));
     var paddyRoot=new THREE.Group();
-    paddyRoot.rotation.y=rotDeg*Math.PI/180;   // 与房屋同角度旋转：田埂/水面长轴随房屋走向
+    paddyRoot.rotation.y=rotDeg*Math.PI/180;   // 与房屋同角度旋转：田埂/稻田长轴随房屋走向
     envRoot.add(paddyRoot);
     for(var i=0;i<4;i++){
       var wx=14+i*6.2, wz=2+(i%2)*1.6;
       ebox(paddyRoot,emat(0xffffff,1,0, rep(envCache("ridge",function(){return soilTex('#9a8f70','#766b4e');}),1.5,6)),0.5,0.14,17,wx-3.1,-0.12,wz);     // 田埂
-      var paddy=new THREE.Mesh(new THREE.PlaneGeometry(5.8,16),waterMat);
+      var paddy=new THREE.Mesh(new THREE.PlaneGeometry(5.8,16),riceMat);
       paddy.rotation.x=-Math.PI/2; paddy.position.set(wx,-0.13,wz); paddy.receiveShadow=true;
       paddyRoot.add(paddy);
     }
@@ -3870,10 +3947,11 @@ animate();
       ebox(yardRoot,ctCap,CT_T+0.14,0.07,L+0.06, x,Y0+WALL_H+0.035,m).castShadow=true;
       ironZ(za,zb,x,posts!==false);
     }
-    // 西 / 东 / 南（后墙外）围墙，整段
+    // 西 / 东围墙整段；南墙只保留两侧 1.5m 通道段 —— 中间与屋后墙重叠的部分删掉，围墙直接接上屋后墙
     cwallZ(CT_Z0,CT_Z1,CT_X0);
     cwallZ(CT_Z0,CT_Z1,CT_X1);
-    cwallX(CT_X0,CT_X1,CT_Z1);
+    cwallX(CT_X0,-HOUSE_HALF_W,CT_Z1);   // 西南墙：西界 → 屋后墙西角，端点白壁柱贴房收口
+    cwallX( HOUSE_HALF_W,CT_X1,CT_Z1);   // 东南墙：屋后墙东角 → 东界
     // 北墙：留 2.8m 门洞对位正门 x=-1.77
     var GATE_W=2.8, GA=YARD_CX-GATE_W/2, GB=YARD_CX+GATE_W/2;
     cwallX(CT_X0,GA,CT_Z0);
